@@ -102,21 +102,17 @@
     </div>
   </div>
 
-  <!-- Admin Modal -->
+  <!-- Admin Modal (no start match button) -->
   <div class="modal-overlay" id="adminModal" style="display:none;">
     <div class="modal" style="width:450px;">
       <button class="close-btn" onclick="document.getElementById('adminModal').style.display='none'">✕</button>
       <h2>⚙️ Admin Panel</h2>
-      <div style="margin:15px 0;">
-        <button class="btn-submit" onclick="startNewMatch()">🚀 Start New Match (Random Winner)</button>
-      </div>
-      <hr style="border-color:var(--border);">
-      <h3>Manual Override (optional)</h3>
+      <h3>Set Winner (Manual Override)</h3>
       <form onsubmit="setWinner(event)">
         <div class="form-group"><label>Admin Secret</label><input type="password" id="adminSecret" required></div>
         <div class="form-group"><label>Match ID</label><input type="text" id="adminMatchId" required></div>
         <div class="form-group"><label>Winner (red/green)</label><input type="text" id="adminWinner" required></div>
-        <button type="submit" class="btn-submit">Override Result</button>
+        <button type="submit" class="btn-submit">Set Result</button>
       </form>
       <hr style="border-color:var(--border);">
       <button class="btn-submit" onclick="openAdminDeposits()">📋 Pending Deposits</button>
@@ -248,7 +244,7 @@
       const res = await fetch(API+'/api/current-match');
       const data = await res.json();
       if (!data.active) {
-        document.getElementById('gameArea').innerHTML = '<h2 style="margin-top:100px;">🏁 No active race. Admin will start one soon!</h2>';
+        document.getElementById('gameArea').innerHTML = '<h2 style="margin-top:100px;">🏁 No active race. Creating new round...</h2>';
         return;
       }
       currentMatch = data.match;
@@ -277,38 +273,21 @@
         document.getElementById('resultBanner').innerHTML = '';
         document.getElementById('redLiquid').style.height = '0%';
         document.getElementById('greenLiquid').style.height = '0%';
-      } else if (m.status === 'upcoming' && diff <= 0) {
-        refreshMatch();
-        return;
       } else if (m.status === 'live') {
         document.getElementById('matchStatus').innerHTML = '<div class="countdown">🏁 RACE IN PROGRESS...</div>';
         document.getElementById('betArea').innerHTML = '<p style="color:var(--text2);">Betting closed</p>';
         document.getElementById('resultBanner').innerHTML = '';
-
         // Animate based on the predetermined winner
         const winner = m.winner;
         const loser = winner === 'red' ? 'green' : 'red';
-        // Random crash point for loser (between 30% and 70%)
-        const crashHeight = Math.floor(Math.random() * 40) + 30; // 30-70%
-
+        const crashHeight = Math.floor(Math.random() * 40) + 30;
         document.getElementById(winner+'Liquid').style.transition = 'height 3s ease-out';
         document.getElementById(winner+'Liquid').style.height = '100%';
         document.getElementById(loser+'Liquid').style.transition = `height 2s ease-out, height 0.5s ease-in 2s`;
         document.getElementById(loser+'Liquid').style.height = crashHeight + '%';
-        // After the delay, crash the loser to 0
         setTimeout(() => {
           document.getElementById(loser+'Liquid').style.height = '0%';
-        }, 2500); // crash after 2.5s
-
-        // After animation, auto-settle the match
-        setTimeout(async () => {
-          await fetch(API+'/api/admin/auto-settle', {
-            method:'POST', headers:{'Content-Type':'application/json'},
-            body: JSON.stringify({ secret: window._adminSecret || '', matchId: m.id })
-          });
-          refreshMatch();   // refresh to show result
-        }, 4000); // after total animation duration
-
+        }, 2500);
       } else if (m.status === 'closed') {
         document.getElementById('matchStatus').innerHTML = '<div class="countdown">🏆 RACE OVER</div>';
         document.getElementById('betArea').innerHTML = '<p style="color:var(--text2);">Betting closed</p>';
@@ -372,17 +351,6 @@
       window._adminSecret = secret;
       document.getElementById('adminSecret').value = secret;
       document.getElementById('adminModal').style.display = 'flex';
-    }
-
-    async function startNewMatch() {
-      const secret = window._adminSecret;
-      const res = await fetch(API+'/api/admin/start-match', {
-        method:'POST', headers:{'Content-Type':'application/json'},
-        body: JSON.stringify({ secret })
-      });
-      const data = await res.json();
-      if (res.ok) { toast(data.message, 'success'); document.getElementById('adminModal').style.display='none'; refreshMatch(); }
-      else { toast(data.message, 'error'); }
     }
 
     async function setWinner(e) {

@@ -17,7 +17,7 @@ const DATA_FILE = path.join(__dirname, 'data.json');
 // ---------- Database ----------
 let db = {
   users: [],
-  purchases: [],          // bets
+  purchases: [],
   matches: [],
   pendingDeposits: [],
   pendingWithdrawals: [],
@@ -91,11 +91,17 @@ app.get('/api/current-match', (req, res) => {
   // Auto‑transition from upcoming → live
   if (activeMatch.status === 'upcoming' && new Date(activeMatch.startTime) <= new Date()) {
     activeMatch.status = 'live';
-    // Random winner is already set when match was created
     saveData();
   }
 
-  // Send winner ONLY if the match is closed or live (so frontend knows who won)
+  // Auto‑settle after 5 seconds of being live (if not already closed)
+  if (activeMatch.status === 'live') {
+    const liveSince = new Date(activeMatch.startTime).getTime() + 10000; // startTime was countdown end
+    if (Date.now() > liveSince + 5000) {
+      settleMatch(activeMatch);
+    }
+  }
+
   const winnerToSend = (activeMatch.status === 'live' || activeMatch.status === 'closed') ? activeMatch.winner : null;
 
   res.json({
@@ -228,111 +234,76 @@ app.post('/api/admin/withdrawal/action', (req, res) => {
   else { return res.status(400).json({ message: 'Invalid action.' }); }
 });
 
-// ---------- Admin: Start New Match (random winner, 10‑sec countdown) ----------
-app.post('/api/admin/start-match', (req, res) => {
-  const { secret } = req.body;
-  if (secret !== ADMIN_SECRET) return res.status(403).json({ message: 'Unauthorized' });
-
-  // Close any existing active match
-  db.matches.forEach(m => { if (m.status !== 'closed') m.status = 'closed'; });
-
-  // Randomly choose the winner for this round
+// ---------- Automatic Match Creation ----------
+// Helper: create a new upcoming match
+function createNewMatch() {
   const winner = Math.random() < 0.5 ? 'red' : 'green';
-
-  const newMatch = {
+  const match = {
     id: 'match_' + uuidv4().slice(0, 8),
     startTime: new Date(Date.now() + 10000).toISOString(),   // 10 seconds from now
     status: 'upcoming',
-    winner: winner,          // predetermined winner, but hidden until race starts
+    winner: winner,          // predetermined winner (for the auto‑settle)
     betCounts: { red: 0, green: 0 },
   };
-  db.matches.push(newMatch);
+  db.matches.push(match);
+  // Close any previous matches that are still open
+  db.matches.forEach(m => {
+    if (m.id !== match.id && m.status !== 'closed') m.status = 'closed';
+  });
   saveData();
-  res.json({ message: 'New match started!', matchId: newMatch.id, startTime: newMatch.startTime });
-});
+  return match;
+}
 
-// ---------- Admin: Set Winner (manual override – still works) ----------
+// Helper: settle match
+function settleMatch(match) {
+  if (match.status === 'closed') return;
+  match.status = 'closed';
+  const winner = match.winner;
+  if (!winner) return;
+
+  const allBets = db.purchases.filter(p => p.matchId === match.id && p.status === 'active');
+  const winningBets = allBets.filter(b => b.option === winner);
+  if (allBets.length === 0) { saveData(); return; }
+
+  const totalPool = allBets.reduce((sum, b) => sum + b.amount, 0);
+  const totalWinningAmount = winningBets.reduce((sum, b) => sum + b.amount, 0);
+
+  winningBets.forEach(b => {
+    const share = totalWinningAmount > 0 ? Math.floor((b.amount / totalWinningAmount) * totalPool) : 0;
+    b.status = 'won';
+    b.winningAmount = share;
+    const user = db.users.find(u => u.id === b.userId);
+    if (user) user.balance = (user.balance || 0) + share;
+  });
+
+  allBets.filter(b => b.option !== winner).forEach(b => { b.status = 'lost'; b.winningAmount = 0; });
+  saveData();
+
+  // After settling, create a new match after a short delay
+  setTimeout(() => {
+    if (!db.matches.find(m => m.status === 'upcoming' || m.status === 'live')) {
+      createNewMatch();
+    }
+  }, 3000);
+}
+
+// Initially create a match if none exists
+if (!db.matches.find(m => m.status !== 'closed')) {
+  createNewMatch();
+}
+
+// ---------- Admin: Manual Set Winner (override) ----------
 app.post('/api/admin/set-result', (req, res) => {
   const { secret, matchId, winner } = req.body;
   if (secret !== ADMIN_SECRET) return res.status(403).json({ message: 'Unauthorized' });
   const match = db.matches.find(m => m.id === matchId);
   if (!match) return res.status(404).json({ message: 'Match not found' });
-  if (match.winner && match.status !== 'upcoming') {
-    return res.status(400).json({ message: 'Winner already determined' });
-  }
+  if (match.status === 'closed') return res.status(400).json({ message: 'Match already closed' });
 
   match.winner = winner;
-  match.status = 'closed';
-
-  const allBets = db.purchases.filter(p => p.matchId === matchId && p.status === 'active');
-  const winningBets = allBets.filter(b => b.option === winner);
-
-  if (allBets.length === 0) {
-    saveData();
-    return res.json({ message: 'No bets to settle' });
-  }
-
-  const totalPool = allBets.reduce((sum, b) => sum + b.amount, 0);
-  const totalWinningAmount = winningBets.reduce((sum, b) => sum + b.amount, 0);
-
-  winningBets.forEach(b => {
-    const share = totalWinningAmount > 0 ? Math.floor((b.amount / totalWinningAmount) * totalPool) : 0;
-    b.status = 'won';
-    b.winningAmount = share;
-    const user = db.users.find(u => u.id === b.userId);
-    if (user) user.balance = (user.balance || 0) + share;
-  });
-
-  allBets.filter(b => b.option !== winner).forEach(b => { b.status = 'lost'; b.winningAmount = 0; });
-  saveData();
-  res.json({ message: `Winner set! Payouts distributed.` });
+  settleMatch(match);
+  res.json({ message: 'Winner set manually. Payouts distributed.' });
 });
-
-// Note: The race outcome is already predetermined when the match is created.
-// When the countdown ends and status becomes 'live', the frontend can read the winner
-// from the API and animate accordingly. After animation, the backend automatically
-// calls set-result (or the admin can manually trigger if needed).
-// For simplicity, we'll add a route that the frontend calls after the animation completes
-// to distribute payouts automatically.
-
-// Auto‑settle match (called by frontend after animation finishes)
-app.post('/api/admin/auto-settle', (req, res) => {
-  const { secret, matchId } = req.body;
-  if (secret !== ADMIN_SECRET) return res.status(403).json({ message: 'Unauthorized' });
-  const match = db.matches.find(m => m.id === matchId);
-  if (!match) return res.status(404).json({ message: 'Match not found' });
-  if (match.status === 'closed') return res.status(400).json({ message: 'Already settled' });
-
-  match.status = 'closed';
-  const winner = match.winner;   // already set randomly at creation
-  if (!winner) return res.status(400).json({ message: 'No winner defined' });
-
-  const allBets = db.purchases.filter(p => p.matchId === matchId && p.status === 'active');
-  const winningBets = allBets.filter(b => b.option === winner);
-
-  if (allBets.length === 0) {
-    saveData();
-    return res.json({ message: 'No bets to settle' });
-  }
-
-  const totalPool = allBets.reduce((sum, b) => sum + b.amount, 0);
-  const totalWinningAmount = winningBets.reduce((sum, b) => sum + b.amount, 0);
-
-  winningBets.forEach(b => {
-    const share = totalWinningAmount > 0 ? Math.floor((b.amount / totalWinningAmount) * totalPool) : 0;
-    b.status = 'won';
-    b.winningAmount = share;
-    const user = db.users.find(u => u.id === b.userId);
-    if (user) user.balance = (user.balance || 0) + share;
-  });
-
-  allBets.filter(b => b.option !== winner).forEach(b => { b.status = 'lost'; b.winningAmount = 0; });
-  saveData();
-  res.json({ message: 'Payouts distributed.' });
-});
-
-// ---------- Wallet ----------
-app.get('/api/wallet', authMiddleware, (req, res) => res.json({ balance: req.user.balance }));
 
 // ---------- Admin: View Bets ----------
 app.get('/api/admin/bets', (req, res) => {
@@ -347,10 +318,17 @@ app.get('/api/admin/bets', (req, res) => {
   res.json({ matchId, bets });
 });
 
+// ---------- Wallet ----------
+app.get('/api/wallet', authMiddleware, (req, res) => res.json({ balance: req.user.balance }));
+
 // ---------- Serve Frontend ----------
 app.get('/', (req, res) => res.sendFile(path.join(__dirname, '..', 'frontend', 'index.html')));
 
 app.listen(PORT, () => {
   console.log(`🏎️ F1 Tube Race Arena running on http://localhost:${PORT}`);
   console.log(`💳 UPI: ${MERCHANT_UPI_ID}`);
+  // Ensure a match is always available
+  if (!db.matches.find(m => m.status !== 'closed')) {
+    createNewMatch();
+  }
 });
