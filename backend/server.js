@@ -17,7 +17,7 @@ const DATA_FILE = path.join(__dirname, 'data.json');
 // ---------- Database ----------
 let db = {
   users: [],
-  purchases: [],
+  purchases: [],          // bets
   matches: [],
   pendingDeposits: [],
   pendingWithdrawals: [],
@@ -83,10 +83,14 @@ app.post('/api/login', async (req, res) => {
 // ---------- Health ----------
 app.get('/api/health', (req, res) => res.json({ status: 'ok', upi: MERCHANT_UPI_ID }));
 
-// ---------- Current Match (hides betCounts from users) ----------
+// ---------- Current Match (always returns an active match) ----------
 app.get('/api/current-match', (req, res) => {
-  const activeMatch = db.matches.find(m => m.status !== 'closed');
-  if (!activeMatch) return res.json({ active: false });
+  // Ensure there is always an upcoming or live match
+  let activeMatch = db.matches.find(m => m.status === 'upcoming' || m.status === 'live');
+  if (!activeMatch) {
+    createNewMatch();
+    activeMatch = db.matches.find(m => m.status === 'upcoming');
+  }
 
   // Auto‑transition from upcoming → live
   if (activeMatch.status === 'upcoming' && new Date(activeMatch.startTime) <= new Date()) {
@@ -94,11 +98,14 @@ app.get('/api/current-match', (req, res) => {
     saveData();
   }
 
-  // Auto‑settle after 5 seconds of being live (if not already closed)
+  // Auto‑settle after 5 seconds of being live
   if (activeMatch.status === 'live') {
     const liveSince = new Date(activeMatch.startTime).getTime() + 10000; // startTime was countdown end
     if (Date.now() > liveSince + 5000) {
       settleMatch(activeMatch);
+      createNewMatch();
+      activeMatch = db.matches.find(m => m.status === 'upcoming');
+      saveData();
     }
   }
 
@@ -117,7 +124,7 @@ app.get('/api/current-match', (req, res) => {
 
 // ---------- Place Bet (any amount ≥ ₹100) ----------
 app.post('/api/place-bet', authMiddleware, (req, res) => {
-  const { matchId, option, amount } = req.body;
+  const { matchId, option, amount } = req.body;   // option: 'red' or 'green'
   if (!matchId || !['red', 'green'].includes(option)) return res.status(400).json({ message: 'Invalid option' });
   const betAmount = Number(amount);
   if (!betAmount || betAmount < 100) return res.status(400).json({ message: 'Minimum bet is ₹100' });
@@ -203,7 +210,7 @@ app.post('/api/withdraw/request', authMiddleware, (req, res) => {
     userEmail: req.user.email,
     upiId: upiId.trim(),
     amount: Number(amount),
-    netAmount: amount,
+    netAmount: amount,          // 0% fee
     status: 'pending',
     createdAt: new Date().toISOString(),
   };
@@ -234,19 +241,48 @@ app.post('/api/admin/withdrawal/action', (req, res) => {
   else { return res.status(400).json({ message: 'Invalid action.' }); }
 });
 
-// ---------- Automatic Match Creation ----------
-// Helper: create a new upcoming match
+// ---------- Admin: Manual Set Winner (override) ----------
+app.post('/api/admin/set-result', (req, res) => {
+  const { secret, matchId, winner } = req.body;
+  if (secret !== ADMIN_SECRET) return res.status(403).json({ message: 'Unauthorized' });
+  const match = db.matches.find(m => m.id === matchId);
+  if (!match) return res.status(404).json({ message: 'Match not found' });
+  if (match.status === 'closed') return res.status(400).json({ message: 'Match already closed' });
+
+  match.winner = winner;
+  settleMatch(match);
+  createNewMatch();
+  res.json({ message: 'Winner set manually. Payouts distributed.' });
+});
+
+// ---------- Admin: View Bets ----------
+app.get('/api/admin/bets', (req, res) => {
+  const { secret, matchId } = req.query;
+  if (secret !== ADMIN_SECRET) return res.status(403).json({ message: 'Unauthorized' });
+  const bets = db.purchases
+    .filter(p => p.matchId === matchId)
+    .map(p => {
+      const user = db.users.find(u => u.id === p.userId);
+      return { id: p.id, userName: user?.name || 'Unknown', userEmail: user?.email || '', option: p.option, amount: p.amount, status: p.status, purchasedAt: p.purchasedAt };
+    });
+  res.json({ matchId, bets });
+});
+
+// ---------- Wallet ----------
+app.get('/api/wallet', authMiddleware, (req, res) => res.json({ balance: req.user.balance }));
+
+// ---------- Internal helpers ----------
 function createNewMatch() {
   const winner = Math.random() < 0.5 ? 'red' : 'green';
   const match = {
     id: 'match_' + uuidv4().slice(0, 8),
     startTime: new Date(Date.now() + 10000).toISOString(),   // 10 seconds from now
     status: 'upcoming',
-    winner: winner,          // predetermined winner (for the auto‑settle)
+    winner: winner,
     betCounts: { red: 0, green: 0 },
   };
   db.matches.push(match);
-  // Close any previous matches that are still open
+  // Close any other open matches
   db.matches.forEach(m => {
     if (m.id !== match.id && m.status !== 'closed') m.status = 'closed';
   });
@@ -254,7 +290,6 @@ function createNewMatch() {
   return match;
 }
 
-// Helper: settle match
 function settleMatch(match) {
   if (match.status === 'closed') return;
   match.status = 'closed';
@@ -278,48 +313,7 @@ function settleMatch(match) {
 
   allBets.filter(b => b.option !== winner).forEach(b => { b.status = 'lost'; b.winningAmount = 0; });
   saveData();
-
-  // After settling, create a new match after a short delay
-  setTimeout(() => {
-    if (!db.matches.find(m => m.status === 'upcoming' || m.status === 'live')) {
-      createNewMatch();
-    }
-  }, 3000);
 }
-
-// Initially create a match if none exists
-if (!db.matches.find(m => m.status !== 'closed')) {
-  createNewMatch();
-}
-
-// ---------- Admin: Manual Set Winner (override) ----------
-app.post('/api/admin/set-result', (req, res) => {
-  const { secret, matchId, winner } = req.body;
-  if (secret !== ADMIN_SECRET) return res.status(403).json({ message: 'Unauthorized' });
-  const match = db.matches.find(m => m.id === matchId);
-  if (!match) return res.status(404).json({ message: 'Match not found' });
-  if (match.status === 'closed') return res.status(400).json({ message: 'Match already closed' });
-
-  match.winner = winner;
-  settleMatch(match);
-  res.json({ message: 'Winner set manually. Payouts distributed.' });
-});
-
-// ---------- Admin: View Bets ----------
-app.get('/api/admin/bets', (req, res) => {
-  const { secret, matchId } = req.query;
-  if (secret !== ADMIN_SECRET) return res.status(403).json({ message: 'Unauthorized' });
-  const bets = db.purchases
-    .filter(p => p.matchId === matchId)
-    .map(p => {
-      const user = db.users.find(u => u.id === p.userId);
-      return { id: p.id, userName: user?.name || 'Unknown', userEmail: user?.email || '', option: p.option, amount: p.amount, status: p.status, purchasedAt: p.purchasedAt };
-    });
-  res.json({ matchId, bets });
-});
-
-// ---------- Wallet ----------
-app.get('/api/wallet', authMiddleware, (req, res) => res.json({ balance: req.user.balance }));
 
 // ---------- Serve Frontend ----------
 app.get('/', (req, res) => res.sendFile(path.join(__dirname, '..', 'frontend', 'index.html')));
@@ -327,8 +321,8 @@ app.get('/', (req, res) => res.sendFile(path.join(__dirname, '..', 'frontend', '
 app.listen(PORT, () => {
   console.log(`🏎️ F1 Tube Race Arena running on http://localhost:${PORT}`);
   console.log(`💳 UPI: ${MERCHANT_UPI_ID}`);
-  // Ensure a match is always available
-  if (!db.matches.find(m => m.status !== 'closed')) {
+  // Ensure a match exists on startup
+  if (!db.matches.find(m => m.status === 'upcoming' || m.status === 'live')) {
     createNewMatch();
   }
 });

@@ -257,6 +257,29 @@
       const start = new Date(m.startTime).getTime();
       const diff = start - now;
 
+      // Ensure the game area always has the required elements
+      if (!document.getElementById('redLiquid')) {
+        document.getElementById('gameArea').innerHTML = `
+          <div class="race-container">
+            <div class="tube">
+              <div class="liquid red" id="redLiquid"></div>
+              <div class="tube-label" style="color:var(--red);">🔴 RED</div>
+            </div>
+            <div class="vs-badge">VS</div>
+            <div class="tube">
+              <div class="liquid green" id="greenLiquid"></div>
+              <div class="tube-label" style="color:var(--green);">🟢 GREEN</div>
+            </div>
+          </div>
+          <div id="matchStatus"></div>
+          <div class="bet-area" id="betArea"></div>
+          <div id="resultBanner" class="result-banner"></div>
+        `;
+      }
+
+      const redLiq = document.getElementById('redLiquid');
+      const greenLiq = document.getElementById('greenLiquid');
+
       if (m.status === 'upcoming' && diff > 0) {
         const sec = Math.ceil(diff/1000);
         document.getElementById('matchStatus').innerHTML = `<div class="countdown">⏳ ${sec}s</div>`;
@@ -271,29 +294,37 @@
           </div>
         `;
         document.getElementById('resultBanner').innerHTML = '';
-        document.getElementById('redLiquid').style.height = '0%';
-        document.getElementById('greenLiquid').style.height = '0%';
+        redLiq.style.height = '0%';
+        greenLiq.style.height = '0%';
+      } else if (m.status === 'upcoming' && diff <= 0) {
+        refreshMatch();
+        return;
       } else if (m.status === 'live') {
         document.getElementById('matchStatus').innerHTML = '<div class="countdown">🏁 RACE IN PROGRESS...</div>';
         document.getElementById('betArea').innerHTML = '<p style="color:var(--text2);">Betting closed</p>';
         document.getElementById('resultBanner').innerHTML = '';
-        // Animate based on the predetermined winner
+
         const winner = m.winner;
         const loser = winner === 'red' ? 'green' : 'red';
         const crashHeight = Math.floor(Math.random() * 40) + 30;
-        document.getElementById(winner+'Liquid').style.transition = 'height 3s ease-out';
-        document.getElementById(winner+'Liquid').style.height = '100%';
-        document.getElementById(loser+'Liquid').style.transition = `height 2s ease-out, height 0.5s ease-in 2s`;
-        document.getElementById(loser+'Liquid').style.height = crashHeight + '%';
+        redLiq.style.transition = 'height 3s ease-out';
+        greenLiq.style.transition = 'height 3s ease-out';
+        if (winner === 'red') {
+          redLiq.style.height = '100%';
+          greenLiq.style.height = crashHeight + '%';
+        } else {
+          greenLiq.style.height = '100%';
+          redLiq.style.height = crashHeight + '%';
+        }
         setTimeout(() => {
-          document.getElementById(loser+'Liquid').style.height = '0%';
+          (loser === 'red' ? redLiq : greenLiq).style.height = '0%';
         }, 2500);
       } else if (m.status === 'closed') {
         document.getElementById('matchStatus').innerHTML = '<div class="countdown">🏆 RACE OVER</div>';
         document.getElementById('betArea').innerHTML = '<p style="color:var(--text2);">Betting closed</p>';
         if (m.winner) {
-          document.getElementById('redLiquid').style.height = m.winner === 'red' ? '100%' : '0%';
-          document.getElementById('greenLiquid').style.height = m.winner === 'green' ? '100%' : '0%';
+          redLiq.style.height = m.winner === 'red' ? '100%' : '0%';
+          greenLiq.style.height = m.winner === 'green' ? '100%' : '0%';
           document.getElementById('resultBanner').innerHTML = `<span style="color:${m.winner==='red'?'var(--red)':'var(--green)'};">${m.winner.toUpperCase()} TUBE WINS!</span>`;
         }
       }
