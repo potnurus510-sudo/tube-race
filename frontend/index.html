@@ -1,0 +1,470 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>🏎️ F1 Tube Race Arena</title>
+  <style>
+    /* ... (all CSS unchanged from previous version) ... */
+    :root {
+      --bg: #0b0c10; --surface: #1a1a2e; --surface2: #16213e; --gold: #f0a500; --gold2: #ffc947;
+      --text: #eaeaea; --text2: #a0a0b8; --danger: #ff3860; --success: #23d160; --border: #2a2a3e;
+      --red: #e63946; --green: #2a9d8f; --tube-bg: #0f0f1a;
+    }
+    * { margin:0; padding:0; box-sizing:border-box; }
+    body {
+      font-family: 'Segoe UI', system-ui, sans-serif;
+      background: var(--bg); color: var(--text); min-height:100vh; overflow-x:hidden;
+    }
+    .main-container { max-width:900px; margin:0 auto; padding:20px; text-align:center; }
+    .header { padding:20px; }
+    .logo { font-size:2.8rem; font-weight:900; letter-spacing:4px; color:var(--gold); }
+    .subtitle { color:var(--text2); letter-spacing:2px; }
+    .user-bar { display:flex; justify-content:center; gap:12px; flex-wrap:wrap; margin:15px 0; }
+    .btn { padding:8px 20px; border-radius:25px; border:none; font-weight:700; cursor:pointer; transition:0.3s; text-transform:uppercase; }
+    .btn-outline { background:transparent; border:2px solid var(--gold); color:var(--gold); }
+    .btn-solid { background:var(--gold); color:#000; border:2px solid var(--gold); }
+    .btn-danger { background:transparent; border:2px solid var(--danger); color:var(--danger); }
+    .wallet-badge { background:var(--surface2); padding:8px 16px; border-radius:20px; color:var(--gold); font-weight:bold; }
+
+    /* Tube Race Area */
+    .race-container { display:flex; justify-content:center; align-items:flex-end; gap:50px; height:400px; margin:30px 0; }
+    .tube { width:120px; height:350px; background:var(--tube-bg); border-radius:20px 20px 0 0; overflow:hidden; position:relative; border:3px solid var(--border); display:flex; flex-direction:column-reverse; }
+    .liquid { width:100%; height:0%; transition:height 5s linear; border-radius:15px 15px 0 0; }
+    .liquid.red { background:linear-gradient(180deg, #ff4d4d, #e63946); }
+    .liquid.green { background:linear-gradient(180deg, #4dff88, #2a9d8f); }
+    .tube-label { position:absolute; bottom:-30px; width:100%; text-align:center; font-weight:700; font-size:1.1rem; }
+    .vs-badge { font-size:2.5rem; font-weight:900; color:var(--gold); align-self:center; }
+
+    .countdown { font-size:3.5rem; font-weight:900; color:var(--gold); margin:20px 0; }
+    .bet-area { display:flex; justify-content:center; gap:30px; margin-top:20px; }
+    .bet-box { text-align:center; }
+    .bet-input { width:100px; padding:8px; border-radius:8px; border:1px solid var(--border); background:var(--surface2); color:var(--text); text-align:center; margin-right:5px; }
+    .btn-bet { padding:10px 25px; border-radius:25px; font-weight:800; font-size:1rem; cursor:pointer; transition:0.3s; text-transform:uppercase; }
+    .btn-bet.red { background:var(--red); color:#fff; }
+    .btn-bet.green { background:var(--green); color:#fff; }
+    .btn-bet:disabled { opacity:0.5; cursor:not-allowed; }
+
+    .result-banner { font-size:2.5rem; font-weight:900; margin-top:20px; }
+
+    .modal-overlay { position:fixed; top:0; left:0; width:100%; height:100%; background:rgba(0,0,0,0.8); z-index:1000; display:flex; align-items:center; justify-content:center; }
+    .modal { background:var(--surface); border-radius:20px; padding:30px; width:400px; max-width:90vw; border:1px solid var(--border); position:relative; }
+    .close-btn { position:absolute; top:10px; right:15px; background:none; border:none; color:var(--text2); font-size:1.5rem; cursor:pointer; }
+    .toast-container { position:fixed; top:20px; right:20px; z-index:2000; display:flex; flex-direction:column; gap:8px; }
+    .toast { padding:14px 22px; border-radius:12px; font-weight:600; animation:slideIn 0.4s; }
+    .toast.success { background:#23d160; color:#000; } .toast.error { background:#ff3860; } .toast.info { background:#3273dc; }
+    @keyframes slideIn { from{ transform:translateX(120%); opacity:0; } to{ transform:translateX(0); opacity:1; } }
+    .form-group { margin-bottom:12px; text-align:left; }
+    .form-group label { display:block; font-size:0.8rem; color:var(--text2); margin-bottom:4px; }
+    .form-group input { width:100%; padding:10px; border-radius:8px; border:1px solid var(--border); background:var(--surface2); color:var(--text); }
+    .btn-submit { width:100%; padding:12px; border-radius:25px; background:var(--gold); color:#000; font-weight:800; cursor:pointer; margin-top:10px; }
+    .hidden-admin { position:fixed; bottom:10px; right:10px; font-size:1.8rem; cursor:pointer; z-index:999; }
+    .deposit-item { background:var(--surface2); padding:10px; border-radius:8px; margin-bottom:8px; }
+    .upi-box { background:var(--surface2); padding:10px; border-radius:8px; margin:10px 0; word-break:break-all; }
+    .qr-img { width:150px; height:150px; margin:10px auto; display:block; border-radius:8px; background:#fff; padding:5px; }
+  </style>
+</head>
+<body>
+  <div class="toast-container" id="toastContainer"></div>
+
+  <!-- Auth Modal -->
+  <div class="modal-overlay" id="modalOverlay" style="display:none;">
+    <div class="modal" id="modalContent"></div>
+  </div>
+
+  <!-- Deposit Modal -->
+  <div class="modal-overlay" id="depositModal" style="display:none;">
+    <div class="modal">
+      <button class="close-btn" onclick="document.getElementById('depositModal').style.display='none'">✕</button>
+      <h2>💰 Add Money via UPI</h2>
+      <p style="text-align:center;color:var(--text2);">Scan the QR or pay to the UPI ID below</p>
+      <img id="upiQrImage" src="/upi-qr.png" alt="UPI QR Code" class="qr-img" />
+      <a id="upiPayButton" href="#" style="display:block; text-align:center; color:var(--gold); margin:8px 0;">📱 Pay via UPI App</a>
+      <div class="upi-box" id="upiIdDisplay">Loading...</div>
+      <form onsubmit="submitDeposit(event)">
+        <div class="form-group"><label>Amount (₹)</label><input type="number" id="depAmount" min="100" required></div>
+        <div class="form-group"><label>Transaction ID / UPI Ref</label><input type="text" id="depTxnId" required></div>
+        <button type="submit" class="btn-submit">Submit Deposit</button>
+      </form>
+    </div>
+  </div>
+
+  <!-- Withdraw Modal -->
+  <div class="modal-overlay" id="withdrawModal" style="display:none;">
+    <div class="modal">
+      <button class="close-btn" onclick="document.getElementById('withdrawModal').style.display='none'">✕</button>
+      <h2>💸 Request Withdrawal</h2>
+      <p style="font-size:0.8rem; color:var(--text2);">0% platform fee – you get the full amount</p>
+      <form onsubmit="submitWithdrawal(event)">
+        <div class="form-group"><label>Your UPI ID</label><input type="text" id="withdrawUpiId" required></div>
+        <div class="form-group"><label>Amount (₹)</label><input type="number" id="withdrawAmount" min="1" required></div>
+        <button type="submit" class="btn-submit">Submit Request</button>
+      </form>
+    </div>
+  </div>
+
+  <!-- Admin Modal -->
+  <div class="modal-overlay" id="adminModal" style="display:none;">
+    <div class="modal" style="width:450px;">
+      <button class="close-btn" onclick="document.getElementById('adminModal').style.display='none'">✕</button>
+      <h2>⚙️ Admin Panel</h2>
+      <div style="margin:15px 0;">
+        <button class="btn-submit" onclick="startNewMatch()">🚀 Start New Match</button>
+      </div>
+      <hr style="border-color:var(--border);">
+      <h3>Set Winner</h3>
+      <form onsubmit="setWinner(event)">
+        <div class="form-group"><label>Admin Secret</label><input type="password" id="adminSecret" required></div>
+        <div class="form-group"><label>Match ID</label><input type="text" id="adminMatchId" required></div>
+        <div class="form-group"><label>Winner (red/green)</label><input type="text" id="adminWinner" required></div>
+        <button type="submit" class="btn-submit">Set Result</button>
+      </form>
+      <hr style="border-color:var(--border);">
+      <button class="btn-submit" onclick="openAdminDeposits()">📋 Pending Deposits</button>
+      <button class="btn-submit" style="margin-top:8px;" onclick="openAdminWithdrawals()">📋 Pending Withdrawals</button>
+      <button class="btn-submit" style="margin-top:8px;" onclick="openAdminBets()">📊 View Bets</button>
+    </div>
+  </div>
+
+  <!-- List Modal (reused) -->
+  <div class="modal-overlay" id="listModal" style="display:none;">
+    <div class="modal" style="width:500px;">
+      <button class="close-btn" onclick="document.getElementById('listModal').style.display='none'">✕</button>
+      <div id="listContent" style="max-height:400px; overflow-y:auto;"></div>
+    </div>
+  </div>
+
+  <div class="main-container">
+    <div class="header">
+      <div class="logo">🏎️ F1 TUBE RACE ARENA</div>
+      <p class="subtitle">Red vs Green – Which liquid hits 100ml first?</p>
+    </div>
+    <div class="user-bar" id="userBar">
+      <button class="btn btn-outline" onclick="openModal('register')">📝 Register</button>
+      <button class="btn btn-solid" onclick="openModal('login')">🔑 Login</button>
+    </div>
+
+    <div id="gameArea">
+      <div class="race-container">
+        <div class="tube">
+          <div class="liquid red" id="redLiquid"></div>
+          <div class="tube-label" style="color:var(--red);">🔴 RED</div>
+        </div>
+        <div class="vs-badge">VS</div>
+        <div class="tube">
+          <div class="liquid green" id="greenLiquid"></div>
+          <div class="tube-label" style="color:var(--green);">🟢 GREEN</div>
+        </div>
+      </div>
+      <div id="matchStatus"></div>
+      <div class="bet-area" id="betArea"></div>
+      <div id="resultBanner" class="result-banner"></div>
+    </div>
+  </div>
+
+  <span class="hidden-admin" onclick="openAdmin()">⚙️</span>
+
+  <script>
+    const API = window.location.origin;
+    let token = localStorage.getItem('f1_token') || null;
+    let user = JSON.parse(localStorage.getItem('f1_user') || 'null');
+    let currentMatch = null;
+    let interval = null;
+
+    // ---------- UPI load ----------
+    async function loadUpi() {
+      const res = await fetch(API+'/api/health'); const d = await res.json();
+      document.getElementById('upiIdDisplay').textContent = d.upi;
+      document.getElementById('upiPayButton').href = `upi://pay?pa=${encodeURIComponent(d.upi)}&pn=F1%20Tube%20Race`;
+    }
+    loadUpi();
+
+    function toast(msg, type='info') {
+      const c = document.getElementById('toastContainer');
+      const t = document.createElement('div'); t.className = `toast ${type}`; t.textContent = msg;
+      c.appendChild(t); setTimeout(() => t.remove(), 3000);
+    }
+
+    function openModal(type) {
+      const overlay = document.getElementById('modalOverlay');
+      const content = document.getElementById('modalContent');
+      const isReg = type==='register';
+      content.innerHTML = `
+        <button class="close-btn" onclick="document.getElementById('modalOverlay').style.display='none'">✕</button>
+        <h2>${isReg?'📝 Register':'🔑 Login'}</h2>
+        <form onsubmit="handleAuth(event,'${type}')">
+          ${isReg?'<div class="form-group"><label>Full Name</label><input type="text" id="regName" required></div>':''}
+          <div class="form-group"><label>Email</label><input type="email" id="regEmail" required></div>
+          <div class="form-group"><label>Password</label><input type="password" id="regPassword" minlength="6" required></div>
+          <button type="submit" class="btn-submit">${isReg?'Register':'Login'}</button>
+        </form>
+      `;
+      overlay.style.display = 'flex';
+    }
+
+    async function handleAuth(e, type) {
+      e.preventDefault();
+      const email = document.getElementById('regEmail').value;
+      const password = document.getElementById('regPassword').value;
+      const name = type==='register' ? document.getElementById('regName').value : '';
+      const endpoint = type==='register' ? '/api/register' : '/api/login';
+      const body = type==='register' ? {name,email,password} : {email,password};
+      const res = await fetch(API+endpoint, { method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify(body) });
+      const data = await res.json();
+      if (res.ok) {
+        token = data.token; user = data.user;
+        localStorage.setItem('f1_token', token);
+        localStorage.setItem('f1_user', JSON.stringify(user));
+        document.getElementById('modalOverlay').style.display = 'none';
+        updateUserBar();
+        refreshMatch();
+        toast(`Welcome, ${user.name}!`, 'success');
+      } else { alert(data.message); }
+    }
+
+    function logout() {
+      token = null; user = null;
+      localStorage.removeItem('f1_token'); localStorage.removeItem('f1_user');
+      updateUserBar();
+      refreshMatch();
+    }
+
+    function updateUserBar() {
+      const bar = document.getElementById('userBar');
+      if (user) {
+        bar.innerHTML = `
+          <span class="wallet-badge">💰 ${user.name} | ₹${user.balance||0}</span>
+          <button class="btn btn-solid" onclick="document.getElementById('depositModal').style.display='flex'">💵 Deposit</button>
+          <button class="btn btn-solid" onclick="document.getElementById('withdrawModal').style.display='flex'">💸 Withdraw</button>
+          <button class="btn btn-danger" onclick="logout()">🚪 Logout</button>
+        `;
+      } else {
+        bar.innerHTML = `
+          <button class="btn btn-outline" onclick="openModal('register')">📝 Register</button>
+          <button class="btn btn-solid" onclick="openModal('login')">🔑 Login</button>
+        `;
+      }
+    }
+
+    async function refreshMatch() {
+      const res = await fetch(API+'/api/current-match');
+      const data = await res.json();
+      if (!data.active) {
+        document.getElementById('gameArea').innerHTML = '<h2 style="margin-top:100px;">🏁 No active race. Admin will start one soon!</h2>';
+        return;
+      }
+      currentMatch = data.match;
+      renderMatch();
+    }
+
+    function renderMatch() {
+      const m = currentMatch;
+      const now = Date.now();
+      const start = new Date(m.startTime).getTime();
+      const diff = start - now;
+
+      if (m.status === 'upcoming' && diff > 0) {
+        const sec = Math.ceil(diff/1000);
+        document.getElementById('matchStatus').innerHTML = `<div class="countdown">⏳ ${sec}s</div>`;
+        document.getElementById('betArea').innerHTML = `
+          <div class="bet-box">
+            <input type="number" id="redAmount" class="bet-input" placeholder="₹100" min="100" value="500">
+            <button class="btn-bet red" onclick="placeBet('red')">Bet RED</button>
+          </div>
+          <div class="bet-box">
+            <input type="number" id="greenAmount" class="bet-input" placeholder="₹100" min="100" value="500">
+            <button class="btn-bet green" onclick="placeBet('green')">Bet GREEN</button>
+          </div>
+        `;
+        document.getElementById('resultBanner').innerHTML = '';
+        document.getElementById('redLiquid').style.height = '0%';
+        document.getElementById('greenLiquid').style.height = '0%';
+      } else if (m.status === 'upcoming' && diff <= 0) {
+        refreshMatch();
+        return;
+      } else if (m.status === 'live') {
+        document.getElementById('matchStatus').innerHTML = '<div class="countdown">🏁 RACE IN PROGRESS...</div>';
+        document.getElementById('betArea').innerHTML = '<p style="color:var(--text2);">Betting closed</p>';
+        document.getElementById('resultBanner').innerHTML = '';
+        setTimeout(() => {
+          document.getElementById('redLiquid').style.height = '100%';
+          document.getElementById('greenLiquid').style.height = '100%';
+        }, 100);
+      } else if (m.status === 'closed') {
+        document.getElementById('matchStatus').innerHTML = '<div class="countdown">🏆 RACE OVER</div>';
+        document.getElementById('betArea').innerHTML = '<p style="color:var(--text2);">Betting closed</p>';
+        document.getElementById('redLiquid').style.height = '100%';
+        document.getElementById('greenLiquid').style.height = '100%';
+        if (m.winner) {
+          document.getElementById('resultBanner').innerHTML = `<span style="color:${m.winner==='red'?'var(--red)':'var(--green)'};">${m.winner.toUpperCase()} TUBE WINS!</span>`;
+        }
+      }
+    }
+
+    async function placeBet(option) {
+      if (!user) { toast('Login first', 'error'); openModal('login'); return; }
+      const amountField = option === 'red' ? document.getElementById('redAmount') : document.getElementById('greenAmount');
+      const amount = parseInt(amountField.value);
+      if (!amount || amount < 100) { toast('Minimum bet is ₹100', 'error'); return; }
+
+      const res = await fetch(API+'/api/place-bet', {
+        method:'POST', headers:{'Content-Type':'application/json','Authorization':'Bearer '+token},
+        body: JSON.stringify({ matchId: currentMatch.id, option, amount })
+      });
+      const data = await res.json();
+      if (res.ok) {
+        toast(`✅ Bet ₹${data.amount} on ${option.toUpperCase()}!`, 'success');
+        user.balance = data.balance;
+        localStorage.setItem('f1_user', JSON.stringify(user));
+        updateUserBar();
+        refreshMatch();
+      } else { toast(data.message, 'error'); }
+    }
+
+    async function submitDeposit(e) {
+      e.preventDefault();
+      const amount = document.getElementById('depAmount').value;
+      const txnId = document.getElementById('depTxnId').value;
+      const res = await fetch(API+'/api/deposit/submit', {
+        method:'POST', headers:{'Content-Type':'application/json','Authorization':'Bearer '+token},
+        body: JSON.stringify({ amount, txnId })
+      });
+      const data = await res.json();
+      if (res.ok) { toast(data.message, 'success'); document.getElementById('depositModal').style.display='none'; }
+      else { toast(data.message, 'error'); }
+    }
+
+    async function submitWithdrawal(e) {
+      e.preventDefault();
+      const amount = document.getElementById('withdrawAmount').value;
+      const upiId = document.getElementById('withdrawUpiId').value;
+      const res = await fetch(API+'/api/withdraw/request', {
+        method:'POST', headers:{'Content-Type':'application/json','Authorization':'Bearer '+token},
+        body: JSON.stringify({ amount, upiId })
+      });
+      const data = await res.json();
+      if (res.ok) { toast(data.message, 'success'); document.getElementById('withdrawModal').style.display='none'; }
+      else { toast(data.message, 'error'); }
+    }
+
+    function openAdmin() {
+      const secret = prompt('Enter admin secret:');
+      if (!secret) return;
+      window._adminSecret = secret;
+      document.getElementById('adminSecret').value = secret;
+      document.getElementById('adminModal').style.display = 'flex';
+    }
+
+    async function startNewMatch() {
+      const secret = window._adminSecret;
+      const res = await fetch(API+'/api/admin/start-match', {
+        method:'POST', headers:{'Content-Type':'application/json'},
+        body: JSON.stringify({ secret })
+      });
+      const data = await res.json();
+      if (res.ok) { toast(data.message, 'success'); document.getElementById('adminModal').style.display='none'; refreshMatch(); }
+      else { toast(data.message, 'error'); }
+    }
+
+    async function setWinner(e) {
+      e.preventDefault();
+      const secret = document.getElementById('adminSecret').value;
+      const matchId = document.getElementById('adminMatchId').value;
+      const winner = document.getElementById('adminWinner').value.toLowerCase();
+      const res = await fetch(API+'/api/admin/set-result', {
+        method:'POST', headers:{'Content-Type':'application/json'},
+        body: JSON.stringify({ secret, matchId, winner })
+      });
+      const data = await res.json();
+      if (res.ok) { toast(data.message, 'success'); document.getElementById('adminModal').style.display='none'; refreshMatch(); }
+      else { toast(data.message, 'error'); }
+    }
+
+    async function openAdminDeposits() {
+      const secret = window._adminSecret;
+      const res = await fetch(API+`/api/admin/deposits?secret=${secret}`);
+      const data = await res.json();
+      const container = document.getElementById('listContent');
+      if (data.deposits.length === 0) { container.innerHTML = '<p>No pending deposits</p>'; }
+      else {
+        container.innerHTML = data.deposits.map(d => `
+          <div class="deposit-item">
+            <p><strong>${d.userName}</strong> (${d.userEmail})</p>
+            <p>Amount: ₹${d.amount} | Txn: ${d.txnId}</p>
+            <button onclick="processDeposit('${d.id}','approve')">✅ Approve</button>
+            <button onclick="processDeposit('${d.id}','reject')">❌ Reject</button>
+          </div>
+        `).join('');
+      }
+      document.getElementById('listModal').style.display = 'flex';
+    }
+
+    async function processDeposit(depId, action) {
+      const secret = window._adminSecret;
+      const res = await fetch(API+'/api/admin/deposit/action', {
+        method:'POST', headers:{'Content-Type':'application/json'},
+        body: JSON.stringify({ secret, depositId: depId, action })
+      });
+      const data = await res.json();
+      if (res.ok) { toast(data.message, 'success'); openAdminDeposits(); }
+      else { toast(data.message, 'error'); }
+    }
+
+    async function openAdminWithdrawals() {
+      const secret = window._adminSecret;
+      const res = await fetch(API+`/api/admin/withdrawals?secret=${secret}`);
+      const data = await res.json();
+      const container = document.getElementById('listContent');
+      if (data.withdrawals.length === 0) { container.innerHTML = '<p>No pending withdrawals</p>'; }
+      else {
+        container.innerHTML = data.withdrawals.map(w => `
+          <div class="deposit-item">
+            <p><strong>${w.userName}</strong> (${w.userEmail})</p>
+            <p>Amount: ₹${w.amount} | UPI: ${w.upiId}</p>
+            <button onclick="processWithdrawal('${w.id}','approve')">✅ Approve</button>
+            <button onclick="processWithdrawal('${w.id}','reject')">❌ Reject</button>
+          </div>
+        `).join('');
+      }
+      document.getElementById('listModal').style.display = 'flex';
+    }
+
+    async function processWithdrawal(wId, action) {
+      const secret = window._adminSecret;
+      const res = await fetch(API+'/api/admin/withdrawal/action', {
+        method:'POST', headers:{'Content-Type':'application/json'},
+        body: JSON.stringify({ secret, withdrawalId: wId, action })
+      });
+      const data = await res.json();
+      if (res.ok) { toast(data.message, 'success'); openAdminWithdrawals(); }
+      else { toast(data.message, 'error'); }
+    }
+
+    async function openAdminBets() {
+      const secret = window._adminSecret;
+      const matchId = prompt('Enter Match ID:');
+      if (!matchId) return;
+      const res = await fetch(API+`/api/admin/bets?secret=${secret}&matchId=${matchId}`);
+      const data = await res.json();
+      const container = document.getElementById('listContent');
+      if (data.bets.length === 0) { container.innerHTML = '<p>No bets for this match</p>'; }
+      else {
+        container.innerHTML = `<h3>Match ${matchId}</h3>` + data.bets.map(b => `
+          <div class="deposit-item">
+            <p><strong>${b.userName}</strong> (${b.userEmail}) – ${b.option.toUpperCase()} ₹${b.amount}</p>
+            <p>Status: ${b.status}</p>
+          </div>
+        `).join('');
+      }
+      document.getElementById('listModal').style.display = 'flex';
+    }
+
+    function init() {
+      updateUserBar();
+      refreshMatch();
+      interval = setInterval(refreshMatch, 1000);
+    }
+    init();
+  </script>
+</body>
+</html>
